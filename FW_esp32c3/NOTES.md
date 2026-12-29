@@ -67,8 +67,10 @@ and never changes, so write it on the gate.
 - J4 servo: 1 signal, 2 +5V, 3 GND. J5 speaker: neither pin may touch GND.
 - The 5 V converter U1 is not fitted in the schematic. Then JP1 pads 1-2 are
   bridged and J1 gets **5 V only**.
-- LED resistors: the schematic has 200R (red) and 330R (white), the PCB file
-  still says 100R.
+- LED resistors: 200R (red) and 330R (white). The PCB file was updated to these
+  values on 2026-12-29.
+- Amplifier: the PCB file now has the chip U6 with C15 and C16 fitted and the
+  module U4 not fitted. Fit only one of U4 and U6, they share the same signals.
 - Speaker 1 W / 8 ohm: volume max 85 % with JP2 open.
 
 ## Second board
