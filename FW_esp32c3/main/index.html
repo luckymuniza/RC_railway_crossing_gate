@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Railway gate</title>
+<style>
+body{font:16px system-ui,sans-serif;margin:0 auto;max-width:560px;padding:12px;background:#f3f4f6;color:#111}
+h1{font-size:22px;margin:4px 0 12px}h2{font-size:17px;margin:0 0 10px}
+section{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px}
+label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:10px 0}
+input,select{font:inherit;padding:8px;border:1px solid #9ca3af;border-radius:6px;box-sizing:border-box}
+input[type=number]{width:110px}input[type=checkbox]{width:22px;height:22px}input[type=file]{width:100%}
+button{font:inherit;padding:11px 14px;border:0;border-radius:6px;background:#1d4ed8;color:#fff}
+button.alt{background:#4b5563}.row{display:flex;gap:8px;margin:8px 0}.row button{flex:1}
+.on{background:#b91c1c;color:#fff}.s{padding:3px 8px;border-radius:5px;margin-right:4px;display:inline-block}
+#msg{position:sticky;bottom:8px;background:#111;color:#fff;padding:10px;border-radius:6px;visibility:hidden}
+small{color:#4b5563}
+</style>
+</head>
+<body>
+<h1>Railway gate</h1>
+<section><h2>Status</h2>
+<div>Gate: <b id="gate">-</b></div><div>Train: <b id="logic">-</b></div>
+<p id="sensors"></p>
+<div class="row"><button onclick="act('close')">Test: close</button><button onclick="act('open')">Open / reset</button></div>
+</section>
+<section><h2>Servo positions</h2>
+<div>Now: <b id="servo">-</b> µs, up: <b id="up">-</b>, down: <b id="down">-</b></div>
+<div class="row"><button class="alt" onclick="jog(-50)">−50</button><button class="alt" onclick="jog(-10)">−10</button><button class="alt" onclick="jog(10)">+10</button><button class="alt" onclick="jog(50)">+50</button></div>
+<div class="row"><button onclick="act('save_up')">Save UP</button><button onclick="act('save_down')">Save DOWN</button></div>
+<div class="row"><button class="alt" onclick="act('jog_end')">Finish, go to UP</button></div>
+</section>
+<section><h2>Settings</h2><form id="form"></form>
+<div class="row"><button onclick="save()">Save settings</button></div></section>
+<section><h2>Sound</h2>
+<p>Now: <b id="sound">-</b></p>
+<input type="file" id="file" accept=".wav,audio/wav">
+<small>WAV, 44100 Hz, 16-bit, mono, up to 2 s</small>
+<div class="row"><button onclick="upload()">Upload</button><button class="alt" onclick="post('/api/sound/builtin')">Use built-in</button></div>
+</section>
+<div id="msg"></div>
+<script>
+const $=id=>document.getElementById(id);
+// Number fields of the form. To add a setting: add it here and to settings.h
+const F=[ // name, label, min, max, step, factor to the stored value
+['train_end_ms','Train end after sensor is clear (s)',0.1,20,0.1,1000],
+['train_limit_ms','Time limit to reach the next sensor (s), 0 = off',0,600,1,1000],
+['close_delay_ms','Red lights before closing (s)',0,10,0.1,1000],
+['servo_move_ms','Gate movement time (s)',0.5,10,0.1,1000],
+['fade_up_ms','Bulb brightening (ms)',0,500,10,1],
+['fade_down_ms','Bulb dimming (ms)',0,500,10,1],
+['switch_pct','Red lights switch point (%)',10,90,1,1],
+['white_period_ms','White flashing period (s)',0.2,10,0.1,1000],
+['volume_pct','Volume (%), max 85 for 1 W speaker',0,100,1,1]];
+$('form').innerHTML='<label>Tracks<select id="mode"><option value="0">One track, one direction</option><option value="1">One track, both directions</option><option value="2">Two tracks</option></select></label>'
++F.map(f=>`<label>${f[1]}<input type="number" inputmode="decimal" id="${f[0]}" min="${f[2]}" max="${f[3]}" step="any"></label>`).join('')
++'<label>Mute sound when closed<input type="checkbox" id="mute_closed"></label>';
+$('form').onsubmit=e=>{e.preventDefault();save()};
+let timer,loaded=false;
+function msg(t){$('msg').textContent=t;$('msg').style.visibility='visible';clearTimeout(timer);timer=setTimeout(()=>$('msg').style.visibility='hidden',4000)}
+// Sends a command and shows the answer of the gate
+async function post(url,body){
+  try{const r=await fetch(url,{method:'POST',body});msg(await r.text());await refresh();return r.ok}
+  catch(e){msg('No connection to the gate');return false}}
+const act=a=>post('/api/action?do='+a);
+const jog=d=>post('/api/action?do=jog&delta='+d);
+function save(){
+  if(!loaded)return msg('Settings are not loaded yet');
+  if(!$('form').reportValidity())return;
+  const q=['mode='+$('mode').value,'mute_closed='+($('mute_closed').checked?1:0)];
+  for(const f of F){if($(f[0]).value==='')return msg('Fill in: '+f[1]);q.push(f[0]+'='+Math.round($(f[0]).value*f[5]))}
+  post('/api/settings?'+q.join('&'))}
+function upload(){const f=$('file').files[0];if(!f)return msg('Choose a file first');if(f.size>262144)return msg('File is too big, the maximum is 256 kB');msg('Uploading...');post('/api/sound',f)}
+// Reads the status. The form is filled only once, not to overwrite typing
+async function refresh(){
+  const s=await (await fetch('/api/state')).json(),c=s.settings;
+  $('gate').textContent=s.gate;$('logic').textContent=s.logic;$('servo').textContent=s.servo;
+  $('up').textContent=c.servo_up_us;$('down').textContent=c.servo_down_us;
+  $('sound').textContent=(s.uploaded?'uploaded':'built-in')+', '+(s.sound_ms/1000).toFixed(2)+' s';
+  $('sensors').innerHTML=['START','STOP','START 2','STOP 2'].map((n,i)=>`<span class="s ${s.sensors[i]?'on':''}">${n}</span>`).join('');
+  if(!loaded){$('mode').value=c.mode;$('mute_closed').checked=!!c.mute_closed;for(const f of F)$(f[0]).value=c[f[0]]/f[5];loaded=true}}
+async function poll(){try{await refresh()}catch(e){$('gate').textContent='no connection'}setTimeout(poll,1000)}
+poll();
+</script>
+</body>
+</html>
