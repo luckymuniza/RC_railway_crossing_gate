@@ -1,7 +1,7 @@
 /* Program start and the button.
  *
  * The work is divided into tasks:
- *   control  every 2 ms: sensors -> train logic -> gate (control.c)
+ *   control  every 2 ms: sensors -> train logic -> link -> gate (control.c)
  *   audio    sends the sound to the amplifier (audio.c)
  *   httpd    serves the web page, only while the AP is on (web.c)
  *   main     this file, starts everything and then watches the button */
@@ -17,6 +17,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lights.h"
+#include "link.h"
+#include "radio.h"
 #include "sensors.h"
 #include "servo.h"
 #include "settings.h"
@@ -43,7 +45,7 @@ void app_main(void)
     servo_init(g_settings.servo_up_us);
     audio_init();
     button_init();
-    web_init();
+    radio_init();
     /* From here on the gate works by itself */
     control_start();
 
@@ -60,6 +62,15 @@ void app_main(void)
             }
         }
         was_pressed = pressed;
+
+        /* The slave got new settings from the master. Saved here, because the
+         * control task must not wait for the flash. */
+        control_lock();
+        const bool save = link_take_settings_changed();
+        control_unlock();
+        if (save) {
+            settings_save();
+        }
         vTaskDelay(pdMS_TO_TICKS(BUTTON_POLL_MS));
     }
 }

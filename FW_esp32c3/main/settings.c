@@ -14,7 +14,7 @@
 static const char *TAG = "settings";
 
 settings_t g_settings = {
-#define X(name, min, max, def) .name = def,
+#define X(name, min, max, def, shared) .name = def,
     SETTINGS_LIST(X)
 #undef X
 };
@@ -25,8 +25,9 @@ static const struct {
     int32_t *value;
     int32_t min;
     int32_t max;
+    bool shared;
 } table[] = {
-#define X(name, min, max, def) { #name, &g_settings.name, min, max },
+#define X(name, min, max, def, shared) { #name, &g_settings.name, min, max, shared },
     SETTINGS_LIST(X)
 #undef X
 };
@@ -44,6 +45,11 @@ const char *settings_name(size_t index)
 int32_t settings_get(size_t index)
 {
     return *table[index].value;
+}
+
+bool settings_is_shared(size_t index)
+{
+    return table[index].shared;
 }
 
 bool settings_set(size_t index, int32_t value)

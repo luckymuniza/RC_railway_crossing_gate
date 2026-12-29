@@ -1,5 +1,5 @@
 /* Control task: the heartbeat of the gate. Every 2 ms it reads the sensors,
- * runs the train logic and moves the gate one small step further.
+ * runs the train logic, talks to the second gate and moves the gate one small step further.
  * No function called from here may wait; they only do a step and return. */
 
 #include "control.h"
@@ -12,6 +12,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "gate.h"
+#include "link.h"
 #include "sensors.h"
 
 #define PERIOD_MS   2
@@ -46,6 +47,7 @@ static void control_task(void *arg)
         /* The order matters: edges from sensors_update() are valid for one round */
         sensors_update(dt_us);
         crossing_update();
+        link_update(dt_us);
         gate_update(dt_us);
         control_unlock();
     }
@@ -53,6 +55,7 @@ static void control_task(void *arg)
 
 void control_start(void)
 {
+    link_init();
     mutex = xSemaphoreCreateMutex();
     if (!mutex || xTaskCreate(control_task, "control", 4096, NULL, 8, NULL) != pdPASS) {
         abort();

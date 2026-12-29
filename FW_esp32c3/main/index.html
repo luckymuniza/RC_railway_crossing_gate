@@ -21,7 +21,7 @@ small{color:#4b5563}
 <body>
 <h1>Railway gate</h1>
 <section><h2>Status</h2>
-<div>Gate: <b id="gate">-</b></div><div>Train: <b id="logic">-</b></div>
+<div>Gate: <b id="gate">-</b></div><div>Train: <b id="logic">-</b></div><div>Second gate: <b id="link">-</b></div>
 <p id="sensors"></p>
 <div class="row"><button onclick="act('close')">Test: close</button><button onclick="act('open')">Open / reset</button></div>
 </section>
@@ -52,10 +52,16 @@ const F=[ // name, label, min, max, step, factor to the stored value
 ['fade_down_ms','Bulb dimming (ms)',0,500,10,1],
 ['switch_pct','Red lights switch point (%)',10,90,1,1],
 ['white_period_ms','White flashing period (s)',0.2,10,0.1,1000],
-['volume_pct','Volume (%), max 85 for 1 W speaker',0,100,1,1]];
-$('form').innerHTML='<label>Tracks<select id="mode"><option value="0">One track, one direction</option><option value="1">One track, both directions</option><option value="2">Two tracks</option></select></label>'
+['volume_pct','Volume (%), max 85 for 1 W speaker',0,100,1,1],
+['link_lost_ms','Slave opens after signal is lost (s)',1,60,0.1,1000],
+['pair_number','Pair number, same in both gates',1,250,1,1]];
+const OWN=['role','pair_number']; // the slave gets all other settings from the master
+$('form').innerHTML='<label>This gate is<select id="role"><option value="0">Master (has the sensors)</option><option value="1">Slave</option></select></label><p id="note" hidden><small>The grey settings come from the master.</small></p><label>Tracks<select id="mode"><option value="0">One track, one direction</option><option value="1">One track, both directions</option><option value="2">Two tracks</option></select></label>'
 +F.map(f=>`<label>${f[1]}<input type="number" inputmode="decimal" id="${f[0]}" min="${f[2]}" max="${f[3]}" step="any"></label>`).join('')
 +'<label>Mute sound when closed<input type="checkbox" id="mute_closed"></label>';
+const inputs=[...$('form').querySelectorAll('input,select')];
+function lock(){const slave=$('role').value==='1';$('note').hidden=!slave;for(const i of inputs)i.disabled=slave&&!OWN.includes(i.id)}
+$('role').onchange=lock;
 $('form').onsubmit=e=>{e.preventDefault();save()};
 let timer,loaded=false;
 function msg(t){$('msg').textContent=t;$('msg').style.visibility='visible';clearTimeout(timer);timer=setTimeout(()=>$('msg').style.visibility='hidden',4000)}
@@ -68,18 +74,25 @@ const jog=d=>post('/api/action?do=jog&delta='+d);
 function save(){
   if(!loaded)return msg('Settings are not loaded yet');
   if(!$('form').reportValidity())return;
-  const q=['mode='+$('mode').value,'mute_closed='+($('mute_closed').checked?1:0)];
-  for(const f of F){if($(f[0]).value==='')return msg('Fill in: '+f[1]);q.push(f[0]+'='+Math.round($(f[0]).value*f[5]))}
+  const q=['role='+$('role').value];
+  if(!$('mode').disabled)q.push('mode='+$('mode').value,'mute_closed='+($('mute_closed').checked?1:0));
+  for(const f of F){if($(f[0]).disabled)continue;if($(f[0]).value==='')return msg('Fill in: '+f[1]);q.push(f[0]+'='+Math.round($(f[0]).value*f[5]))}
   post('/api/settings?'+q.join('&'))}
 function upload(){const f=$('file').files[0];if(!f)return msg('Choose a file first');if(f.size>262144)return msg('File is too big, the maximum is 256 kB');msg('Uploading...');post('/api/sound',f)}
-// Reads the status. The form is filled only once, not to overwrite typing
+// Reads the status. The form is filled only once, not to overwrite typing.
+// Locked fields are always updated, they follow the master.
 async function refresh(){
   const s=await (await fetch('/api/state')).json(),c=s.settings;
-  $('gate').textContent=s.gate;$('logic').textContent=s.logic;$('servo').textContent=s.servo;
+  $('gate').textContent=s.gate;$('logic').textContent=s.logic;$('link').textContent=s.link;$('servo').textContent=s.servo;
   $('up').textContent=c.servo_up_us;$('down').textContent=c.servo_down_us;
   $('sound').textContent=(s.uploaded?'uploaded':'built-in')+', '+(s.sound_ms/1000).toFixed(2)+' s';
   $('sensors').innerHTML=['START','STOP','START 2','STOP 2'].map((n,i)=>`<span class="s ${s.sensors[i]?'on':''}">${n}</span>`).join('');
-  if(!loaded){$('mode').value=c.mode;$('mute_closed').checked=!!c.mute_closed;for(const f of F)$(f[0]).value=c[f[0]]/f[5];loaded=true}}
+  const fresh=id=>!loaded||$(id).disabled;
+  if(!loaded)$('role').value=c.role;
+  if(fresh('mode'))$('mode').value=c.mode;
+  if(fresh('mute_closed'))$('mute_closed').checked=!!c.mute_closed;
+  for(const f of F)if(fresh(f[0]))$(f[0]).value=c[f[0]]/f[5];
+  if(!loaded){loaded=true;lock()}}
 async function poll(){try{await refresh()}catch(e){$('gate').textContent='no connection'}setTimeout(poll,1000)}
 poll();
 </script>

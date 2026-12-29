@@ -3,10 +3,10 @@
 
 #include "crossing.h"
 
-#include "gate.h"
+#include "link.h"
 #include "settings.h"
 
-static const crossing_logic_t *current;
+static const crossing_logic_t *current;     /* NULL in the slave */
 
 static const crossing_logic_t *selected(void)
 {
@@ -17,26 +17,32 @@ static const crossing_logic_t *selected(void)
     }
 }
 
-/* The second gate will be informed from these two functions */
+/* The link passes the decision to this gate and to the second one */
 void crossing_signal_start(void)
 {
-    gate_start();
+    link_set_closed(true);
 }
 
 void crossing_signal_stop(void)
 {
-    gate_stop();
+    link_set_closed(false);
 }
 
 void crossing_reset(void)
 {
-    current = selected();
-    current->reset();
+    if (!link_is_slave()) {
+        current = selected();
+        current->reset();
+    }
     crossing_signal_stop();
 }
 
 void crossing_update(void)
 {
+    if (link_is_slave()) {
+        current = NULL;     /* the slave has no sensors */
+        return;
+    }
     /* First run, or the mode was changed on the web page */
     if (current != selected()) {
         crossing_reset();
@@ -46,5 +52,5 @@ void crossing_update(void)
 
 const char *crossing_state_name(void)
 {
-    return current ? current->state_name() : "";
+    return current ? current->state_name() : "SLAVE, follows the master";
 }

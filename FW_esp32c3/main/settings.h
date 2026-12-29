@@ -14,7 +14,10 @@
  * servo_down_us     servo pulse for the closed gate (may be smaller than up)
  * mute_closed       1 = no sound while the gate is closed
  * white_period_ms   flashing period of the white light
- * volume_pct        volume, max 85 for the 1 W / 8 ohm speaker */
+ * volume_pct        volume, max 85 for the 1 W / 8 ohm speaker
+ * role              0 = master (has the sensors), 1 = slave (follows the master)
+ * pair_number       both gates of one crossing have the same number
+ * link_lost_ms      slave opens after this time without a signal */
 
 #pragma once
 
@@ -28,30 +31,36 @@ typedef enum {
     MODE_TWO_TRACKS = 2,    /* two tracks, one direction each */
 } crossing_mode_t;
 
-/* X(name, min, max, default). The name is also the NVS key (max 15 chars)
+/* X(name, min, max, default, shared). Shared settings are sent from the master
+ * to the slave. The name is also the NVS key (max 15 chars)
  * and the name used by the web page. */
 #define SETTINGS_LIST(X) \
-    X(mode,             0,     2,    0) \
-    X(train_end_ms,   100, 20000, 2000) \
-    X(train_limit_ms,   0, 600000, 60000) \
-    X(fade_up_ms,       0,   500,  150) \
-    X(fade_down_ms,     0,   500,  350) \
-    X(switch_pct,      10,    90,   50) \
-    X(close_delay_ms,   0, 10000, 3000) \
-    X(servo_move_ms,  500, 10000, 3000) \
-    X(servo_up_us,    600,  2400, 1400) \
-    X(servo_down_us,  600,  2400, 1600) \
-    X(mute_closed,      0,     1,    0) \
-    X(white_period_ms, 200, 10000, 1500) \
-    X(volume_pct,       0,   100,   40)
+    X(mode,             0,     2,    0, 1) \
+    X(train_end_ms,   100, 20000, 2000, 1) \
+    X(train_limit_ms,   0, 600000, 60000, 1) \
+    X(fade_up_ms,       0,   500,  150, 1) \
+    X(fade_down_ms,     0,   500,  350, 1) \
+    X(switch_pct,      10,    90,   50, 1) \
+    X(close_delay_ms,   0, 10000, 3000, 1) \
+    X(servo_move_ms,  500, 10000, 3000, 1) \
+    X(servo_up_us,    600,  2400, 1400, 0) \
+    X(servo_down_us,  600,  2400, 1600, 0) \
+    X(mute_closed,      0,     1,    0, 1) \
+    X(white_period_ms, 200, 10000, 1500, 1) \
+    X(volume_pct,       0,   100,   40, 1) \
+    X(role,             0,     1,    0, 0) \
+    X(pair_number,      1,   250,    1, 0) \
+    X(link_lost_ms,  1000, 60000, 3000, 1)
 
 typedef struct {
-#define X(name, min, max, def) int32_t name;
+#define X(name, min, max, def, shared) int32_t name;
     SETTINGS_LIST(X)
 #undef X
 } settings_t;
 
 extern settings_t g_settings;
+
+#define SETTINGS_TOTAL  (sizeof(settings_t) / sizeof(int32_t))
 
 void settings_load(void);
 bool settings_save(void);
@@ -60,4 +69,5 @@ bool settings_save(void);
 size_t settings_count(void);
 const char *settings_name(size_t index);
 int32_t settings_get(size_t index);
+bool settings_is_shared(size_t index);
 bool settings_set(size_t index, int32_t value);  /* false if out of range */

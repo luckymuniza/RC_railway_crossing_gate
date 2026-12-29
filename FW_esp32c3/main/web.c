@@ -21,20 +21,19 @@
 #include "audio.h"
 #include "control.h"
 #include "crossing.h"
-#include "esp_event.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_mac.h"
-#include "esp_netif.h"
 #include "esp_wifi.h"
 #include "gate.h"
+#include "link.h"
+#include "radio.h"
 #include "sensors.h"
 #include "servo.h"
 #include "settings.h"
 
 /* WiFi password of the access point, at least 8 characters */
 #define AP_PASSWORD  "railway123"
-#define AP_CHANNEL   1
 
 static const char *TAG = "web";
 
@@ -60,14 +59,15 @@ static esp_err_t page_handler(httpd_req_t *req)
 /* The page asks for this once per second */
 static esp_err_t state_handler(httpd_req_t *req)
 {
-    char json[768];
+    char json[1024];
     size_t n = 0;
 
     control_lock();
     n += snprintf(json + n, sizeof(json) - n,
-                  "{\"gate\":\"%s\",\"logic\":\"%s\",\"servo\":%d,"
+                  "{\"gate\":\"%s\",\"logic\":\"%s\",\"link\":\"%s\",\"servo\":%d,"
                   "\"sensors\":[%d,%d,%d,%d],\"uploaded\":%d,\"sound_ms\":%u,\"settings\":{",
-                  gate_state_name(), crossing_state_name(), servo_get_us(),
+                  gate_state_name(), crossing_state_name(), link_state_name(),
+                  servo_get_us(),
                   sensor_active(SENSOR_START), sensor_active(SENSOR_STOP),
                   sensor_active(SENSOR_START_2), sensor_active(SENSOR_STOP_2),
                   audio_is_uploaded(), (unsigned)audio_length_ms());
@@ -259,31 +259,24 @@ static esp_err_t sound_builtin_handler(httpd_req_t *req)
               : send_error(req, "409 Conflict", "not possible now, open the gate first");
 }
 
-/* Prepares WiFi but does not switch it on */
-void web_init(void)
+/* Adds the access point to the running WiFi */
+static void ap_start(void)
 {
-    const wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     wifi_config_t ap = {
         .ap = {
             .password = AP_PASSWORD,
-            .channel = AP_CHANNEL,
+            .channel = RADIO_CHANNEL,   /* one radio, so the same as ESP-NOW */
             .max_connection = 4,
             .authmode = WIFI_AUTH_WPA2_PSK,
         },
     };
     uint8_t mac[6];
 
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_create_default_wifi_ap();
-    ESP_ERROR_CHECK(esp_wifi_init(&init));
-    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
-
     /* Each gate has its own name */
     ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP));
     ap.ap.ssid_len = snprintf((char *)ap.ap.ssid, sizeof(ap.ap.ssid),
                               "RailwayGate-%02X%02X", mac[4], mac[5]);
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
 }
 
@@ -304,7 +297,7 @@ void web_start(void)
     if (server) {
         return;
     }
-    ESP_ERROR_CHECK(esp_wifi_start());
+    ap_start();
     ESP_ERROR_CHECK(httpd_start(&server, &cfg));
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uris[i]));
@@ -319,7 +312,9 @@ void web_stop(void)
     }
     ESP_ERROR_CHECK(httpd_stop(server));
     server = NULL;
-    ESP_ERROR_CHECK(esp_wifi_stop());
+    /* Only the access point goes off, ESP-NOW needs WiFi all the time */
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_set_channel(RADIO_CHANNEL, WIFI_SECOND_CHAN_NONE));
 
     control_lock();
     gate_jog_end();

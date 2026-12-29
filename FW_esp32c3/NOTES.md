@@ -10,7 +10,7 @@ Last update: 2026-12-29.
 | Lights, sensors, sound, servo | tested on the first board |
 | Train logic, gate sequence, web page | written; first try on the board looks good |
 | Second gate | being assembled |
-| ESP-NOW link, master/slave | **not started** |
+| ESP-NOW link, master/slave | written and simulated on a PC, **not tested on boards** |
 
 Worth checking on the board: all three track modes, the time limit, WAV upload,
 settings after restart, new train while the gate is opening.
@@ -46,6 +46,7 @@ and never changes, so write it on the gate.
 | `crossing.c` | selects the option, sends start/stop to the gate |
 | `gate.c` | closing gate sequence |
 | `lights.c`, `servo.c`, `audio.c` | hardware |
+| `link.c`, `radio.c` | connection of the two gates |
 | `web.c`, `index.html` | access point and page |
 
 ## Decisions
@@ -74,37 +75,26 @@ and never changes, so write it on the gate.
 
 Flash the same firmware. Test lights, sound and servo from the page with
 "Test: close" before mounting the gate. Set its own servo UP and DOWN positions.
+Then set it to slave with the same pair number as the first gate.
 
-## Next: ESP-NOW link
+## ESP-NOW link
 
-Plan:
+Files: `link.c` (what is sent and how the slave behaves), `radio.c` (WiFi, ESP-NOW).
 
-1. Add the setting `role`: master (has the sensors) or slave (listens only).
-2. The master sends from `crossing_signal_start()` and `crossing_signal_stop()`
-   in `crossing.c`. These are the only places that start or stop the gate.
-   The slave does not run `crossing_update()` and calls `gate_start()` and
-   `gate_stop()` when a message arrives (under `control_lock()`).
-3. Send the wanted state (open/closed) repeatedly, not only once at the change.
-   Then a lost message or a restart of one gate corrects itself.
-4. WiFi now runs only while the AP is on (`web_start()`, `web_stop()`). ESP-NOW
-   needs it on all the time, so this has to be split. Both must use the same
-   channel (`AP_CHANNEL`).
-5. Send settings from master to slave, except role, servo UP and servo DOWN.
-
-Decided:
-
-- Servo UP and DOWN are separate for each gate and are never sent.
-- An uploaded WAV is not sent. The user uploads the same file to each gate.
-- Signal from the master lost: the slave opens the gate and goes to IDLE. When
-  the master is heard again, the slave follows its state again.
-
-To decide:
-
-- How the gates find each other: pairing, or a fixed address in the settings?
-- How long without a message means "lost" (suggestion: 3 s, with the state sent
-  several times per second).
-- Do the lights and sound have to run exactly in step? Separate clocks drift
-  slowly while the gate stays closed.
+- One gate is master (has the sensors), the other slave. Set on the page, together
+  with the same pair number in both gates. Default is master, pair number 1.
+- The master repeats the wanted state and the shared settings: 5 times per second,
+  and every 10 ms for 0.3 s after a change.
+- A change is announced 60 ms ahead with the remaining time, so both gates start
+  together. During the sequence the gates are not synchronised, each uses its own
+  clock. Correct it only if a difference is visible or audible.
+- Never sent: role, pair number, servo UP and DOWN, uploaded WAV (upload the same
+  file to each gate).
+- Signal lost for `link_lost_ms` (default 3 s): the slave opens and goes to IDLE.
+  When the master is heard again, the slave follows it again.
+- "Test: close" on the master moves both gates, on the slave only the slave.
+- Both gates need the same firmware. After adding or renaming a setting, flash both.
+- WiFi is on all the time. The button only adds the access point.
 
 If the radio is not reliable, the board is prepared for a serial link (J6; U5
 and R67-R69 are not fitted). It uses the same UART as the console.
